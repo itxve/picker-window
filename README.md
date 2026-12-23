@@ -17,24 +17,33 @@
 
 ---
 
-## 快速接入（作为库使用）
+## 安装与快速接入
 
-在你的项目 `Cargo.toml` 中添加依赖：
+### 1. 使用 `cargo add` 安装（推荐）
+
+```bash
+# 默认配置：macOS 走原生 ScreenCaptureKit，Windows 走 xcap + minifb
+cargo add picker-window
+
+# 可选：强制让 macOS 也使用 xcap + minifb 冻结屏幕选窗方案
+cargo add picker-window --features macos-xcap
+```
+
+### 2. 或手动在 `Cargo.toml` 中添加
 
 ```toml
 [dependencies]
-# 默认配置：macOS 走原生 ScreenCaptureKit，Windows 走 xcap + minifb
-xcap-picker-simple = "0.1.0"
+picker-window = "0.1.0"
 
-# 可选：强制让 macOS 也使用 xcap + minifb 冻结屏幕选窗方案
-# xcap-picker-simple = { version = "0.1.0", features = ["macos-xcap"] }
+# 可选：macOS 强制使用 xcap 方案
+# picker-window = { version = "0.1.0", features = ["macos-xcap"] }
 ```
 
 ### 代码示例
 
 ```rust
 use std::fs;
-use xcap_picker_simple::{pick_window, WindowCapture};
+use picker_window::{pick_window, WindowCapture};
 
 fn main() -> anyhow::Result<()> {
     println!("正在调起窗口选择器...");
@@ -92,6 +101,13 @@ cargo run --example demo --features macos-xcap
    - 排除横贯整屏的系统细条（`w >= 95% 屏宽 && h < 150`）
    - 排除覆盖整屏且无标题的系统叠层（保留有标题的全屏正常应用）
    - 过滤宽高小于 `40×40` 的微小组件窗口
+
+### Fallback 模式已知限制
+
+- **多屏支持**：目前 `minifb` 遮罩默认覆盖主屏；如需支持多屏选窗，可将所有 `Monitor::all()` 截图按各自坐标拼合为大图并调整覆盖层位置。
+- **高分屏缩放**：默认按 `scale_factor()` 将物理像素截图缩放至逻辑点坐标尺寸以对齐全局鼠标坐标。
+
+---
 
 ## License
 
