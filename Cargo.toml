@@ -1,0 +1,67 @@
+[package]
+name = "picker-window"
+version = "0.1.0"
+edition = "2024"
+description = "Cross-platform window picker and frame capture library (native ScreenCaptureKit on macOS, xcap fallback on Windows)"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/itxve/picker-window"
+readme = "README.md"
+keywords = [
+    "screenshot",
+    "screen-capture",
+    "screencapturekit",
+    "window-picker",
+    "macos",
+]
+categories = ["multimedia::images", "os::macos-apis", "os::windows-apis"]
+
+
+[features]
+default = []
+# 开启此 feature 后，macOS 也将走 xcap 方案（Windows 始终走 xcap）
+macos-xcap = ["dep:minifb", "dep:mouse_position"]
+
+[dependencies]
+# 依赖xcap
+xcap = "0.11.0"
+# 仅在 Windows 或 macOS 开启 macos-xcap 时才编译这两个可选依赖
+minifb = { version = "0.29.1", optional = true }
+mouse_position = { version = "0.1.4", optional = true }
+
+# 其他依赖
+anyhow = "1"
+objc2 = "0.6"
+image = "0.25.10"
+
+
+# 仅在 macOS 编译时引入 ScreenCaptureKit 原生绑定
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = [
+    "NSApplication",
+    "NSRunningApplication",
+    "NSResponder",
+    "NSEvent",
+    "NSGraphics",
+] }
+objc2-core-media = { version = "0.3", features = ["CMSampleBuffer"] }
+objc2-core-video = { version = "0.3", features = [
+    "CVPixelBuffer",
+    "CVImageBuffer",
+] }
+objc2-foundation = { version = "0.3", features = [
+    "NSArray",
+    "NSString",
+    "NSError",
+    "NSGeometry",
+] }
+objc2-screen-capture-kit = { version = "0.3", features = [
+    "SCShareableContent",
+    "SCContentSharingPicker",
+    "SCStream",
+] }
+
+# 仅在 Windows 编译时引入 Win32 依赖
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.61", features = ["Win32_UI_HiDpi"] }

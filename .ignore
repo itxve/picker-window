@@ -1,0 +1,24 @@
+# Rust 编译产物与 Cargo 缓存
+/target/
+
+# 作为开源库（Library）发布时，通常忽略 Cargo.lock 以兼容下游依赖版本
+Cargo.lock
+
+# 本地测试截图与临时输出目录
+/frames/
+*.png
+*.jpg
+*.jpeg
+*.bmp
+
+# macOS 系统隐藏文件
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# IDE 与编辑器配置
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
