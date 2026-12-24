@@ -7,6 +7,10 @@ mod fallback;
 use anyhow::Result;
 use image::RgbImage;
 
+pub trait Capture {
+    fn grab(&self) -> Result<RgbImage>;
+}
+
 /// 跨平台选中的窗口句柄
 pub struct SelectedWindow {
     #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
@@ -14,6 +18,23 @@ pub struct SelectedWindow {
 
     #[cfg(any(not(target_os = "macos"), feature = "macos-xcap"))]
     pub(crate) inner: xcap::Window,
+}
+
+impl Capture for SelectedWindow {
+    /// 单帧抓取：macOS 原生路径复用一次性 SCStream（每次启停流，平时零资源占用）；
+    /// fallback 路径直接走 xcap 单次 capture_image。
+    fn grab(&self) -> Result<RgbImage> {
+        #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
+        {
+            macos::ncapture::WindowCapture::new(self.inner.clone()).grab()
+        }
+
+        #[cfg(any(not(target_os = "macos"), feature = "macos-xcap"))]
+        {
+            let rgba = self.inner.capture_image()?;
+            Ok(image::DynamicImage::ImageRgba8(rgba).into_rgb8())
+        }
+    }
 }
 
 /// 调起窗口选择器（macOS 默认原生选择器；Windows 或开启 macos-xcap 时走 fallback）

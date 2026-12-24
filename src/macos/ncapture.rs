@@ -1,10 +1,11 @@
+use anyhow::Result;
 use objc2::{AnyThread, DefinedClass, define_class, msg_send};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use block2::RcBlock;
-use image::RgbaImage;
+use image::{RgbImage, RgbaImage};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_core_media::{CMSampleBuffer, CMTime, CMTimeFlags};
@@ -18,6 +19,8 @@ use objc2_screen_capture_kit::{
     SCContentFilter, SCStream, SCStreamConfiguration, SCStreamDelegate, SCStreamOutput,
     SCStreamOutputType,
 };
+
+use crate::Capture;
 
 pub type AppResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 type FrameCallback = Box<dyn FnMut(usize, RgbaImage) -> bool + Send + 'static>;
@@ -126,30 +129,34 @@ impl WindowCapture {
         self
     }
 
-    /// 按设定的 FPS 持续捕获画面，回调函数返回 false 时自动停止流并退出
+    /// 按设定的 FPS 持续循环捕获
     pub fn run<F>(&self, on_frame: F) -> AppResult<()>
+    where
+        F: FnMut(usize, RgbaImage) -> bool + Send + 'static,
+    {
+        self.start_stream(self.fps, on_frame)
+    }
+
+    /// 内部私有方法：统一管理 SCStream 的创建、运行与回收
+    fn start_stream<F>(&self, fps: u32, on_frame: F) -> AppResult<()>
     where
         F: FnMut(usize, RgbaImage) -> bool + Send + 'static,
     {
         let config = unsafe { SCStreamConfiguration::new() };
         unsafe {
-            // 自动适配窗口原生 Retina 物理分辨率
             let rect = self.filter.contentRect();
             let scale = self.filter.pointPixelScale() as f64;
             if rect.size.width > 0.0 && rect.size.height > 0.0 {
                 config.setWidth((rect.size.width * scale) as usize);
                 config.setHeight((rect.size.height * scale) as usize);
             }
-            // 控制帧率（1 / fps 秒每帧）
             config.setMinimumFrameInterval(CMTime {
                 value: 1,
-                timescale: self.fps as i32,
+                timescale: fps.max(1) as i32,
                 flags: CMTimeFlags(1),
                 epoch: 0,
             });
-            // 'BGRA'
-            config.setPixelFormat(0x42475241);
-            // 队列深度设为 3，防止处理慢时积压旧帧产生延迟
+            config.setPixelFormat(0x42475241); // 'BGRA'
             config.setQueueDepth(3);
         }
 
@@ -182,18 +189,33 @@ impl WindowCapture {
             stream.startCaptureWithCompletionHandler(Some(&start_block));
         }
 
-        // 等待回调返回 false 或流异常结束
         while !stopped.load(Ordering::SeqCst) {
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(20));
         }
 
-        // 安全停止捕获流
         unsafe {
             let stop_block = RcBlock::new(|_error: *mut NSError| {});
             stream.stopCaptureWithCompletionHandler(Some(&stop_block));
         }
-        std::thread::sleep(Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(50));
 
         Ok(())
+    }
+}
+
+impl crate::Capture for WindowCapture {
+    /// 单独抓取一帧（按需启停，抓完立即释放系统流，平时零资源占用）
+    fn grab(&self) -> Result<RgbImage> {
+        let (tx, rx) = mpsc::sync_channel::<RgbImage>(1);
+        let tx = Mutex::new(Some(tx));
+        self.start_stream(60, move |_idx, rgba| {
+            let rgb = image::DynamicImage::ImageRgba8(rgba).into_rgb8();
+            if let Some(sender) = tx.lock().unwrap().take() {
+                let _ = sender.send(rgb);
+            }
+            false
+        })
+        .map_err(|e| anyhow::anyhow!("{}", e))?;
+        rx.recv().map_err(|_| anyhow::anyhow!("未能获取到单帧截图"))
     }
 }

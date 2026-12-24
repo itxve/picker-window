@@ -1,12 +1,9 @@
+use crate::Capture;
 use anyhow::{Context, Result};
 use image::{RgbImage, RgbaImage};
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 use xcap::Window as XWindow;
-
-pub trait Capture {
-    fn grab(&mut self) -> Result<RgbImage>;
-}
 
 fn rgba_to_rgb(rgba: &RgbaImage) -> RgbImage {
     let (w, h) = rgba.dimensions();
@@ -84,8 +81,8 @@ impl WindowCapture {
     }
 }
 
-impl Capture for WindowCapture {
-    fn grab(&mut self) -> Result<RgbImage> {
+impl crate::Capture for WindowCapture {
+    fn grab(&self) -> Result<RgbImage> {
         let rgba = self
             .win
             .capture_image()
