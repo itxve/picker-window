@@ -5,7 +5,8 @@ mod macos;
 mod fallback;
 
 use anyhow::Result;
-use image::{RgbImage, RgbaImage};
+use image::RgbaImage;
+use std::sync::mpsc::{self, Receiver};
 
 pub trait Capture {
     fn grab(&self) -> Result<RgbaImage>;
@@ -54,8 +55,6 @@ pub fn pick_window() -> Option<SelectedWindow> {
     }
 }
 
-use std::sync::mpsc::{self, Receiver};
-
 /// 【GUI 应用专用】非阻塞弹出窗口选择器，通过 Receiver 接收结果
 /// - macOS（默认原生模式）：必须在 UI 主线程（如 egui 的 update 中）调用，不会阻塞 UI 渲染
 /// - Windows / macOS-xcap 模式：自动在后台线程弹出冻结遮罩，不卡住主界面
@@ -67,6 +66,10 @@ pub(crate) struct SendFilter(
 
 #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
 unsafe impl Send for SendFilter {}
+
+// 必须加上这两行，允许 SelectedWindow 跨线程通过 mpsc 通道传递给后台 worker 线程
+unsafe impl Send for SelectedWindow {}
+unsafe impl Sync for SelectedWindow {}
 
 pub fn pick_window_nonblocking() -> Result<Receiver<Option<SelectedWindow>>> {
     let (tx, rx) = mpsc::channel();
