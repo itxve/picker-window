@@ -14,6 +14,72 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
 
+use block2::RcBlock;
+use objc2_screen_capture_kit::SCShareableContent;
+use std::sync::{Arc, Condvar, Mutex};
+
+/// 纯原生 ScreenCaptureKit 实时获取指定 window_id 的最新坐标与尺寸 (x, y, width, height)
+pub fn get_live_window_bounds(target_id: u32) -> anyhow::Result<(i32, i32, u32, u32)> {
+    let pair = Arc::new((
+        Mutex::new(None::<Result<Retained<SCShareableContent>, String>>),
+        Condvar::new(),
+    ));
+    let pair_clone = pair.clone();
+
+    let handler = RcBlock::new(
+        move |content: *mut SCShareableContent, error: *mut NSError| {
+            let (lock, cvar) = &*pair_clone;
+            let mut guard = lock.lock().unwrap();
+            if !error.is_null() {
+                *guard = Some(Err(format!("获取窗口列表失败: {:?}", unsafe {
+                    &*error
+                })));
+            } else if !content.is_null() {
+                let retained = unsafe { Retained::retain(content).unwrap() };
+                *guard = Some(Ok(retained));
+            } else {
+                *guard = Some(Err("未返回可共享内容".to_string()));
+            }
+            cvar.notify_one();
+        },
+    );
+
+    unsafe {
+        // 排除桌面背景窗口，仅查询屏幕上的可见窗口，速度极快
+        SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(
+            true,
+            true,
+            &handler,
+        );
+    }
+
+    let (lock, cvar) = &*pair;
+    let mut guard = lock.lock().unwrap();
+    while guard.is_none() {
+        guard = cvar.wait(guard).unwrap();
+    }
+    let content = guard
+        .take()
+        .unwrap()
+        .map_err(|e| anyhow::anyhow!("{}", e))?;
+
+    unsafe {
+        for win in content.windows().iter() {
+            if win.windowID() == target_id {
+                let rect = win.frame();
+                return Ok((
+                    rect.origin.x as i32,
+                    rect.origin.y as i32,
+                    rect.size.width.max(0.0) as u32,
+                    rect.size.height.max(0.0) as u32,
+                ));
+            }
+        }
+    }
+
+    anyhow::bail!("目标窗口已关闭或未找到 (ID={})", target_id)
+}
+
 // =========================================================================
 // GUI（egui / eframe / winit）专用：非阻塞选窗（不调用 app.run()）
 // =========================================================================

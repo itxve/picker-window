@@ -222,88 +222,45 @@ impl SelectedWindow {
         }
     }
 
-    /// 获取窗口左上角全局 X 坐标
+    /// 一次性实时获取窗口最新矩形区域 (x, y, width, height)
+    pub fn bounds(&self) -> Result<(i32, i32, u32, u32)> {
+        #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
+        {
+            let target_id = self
+                .id()
+                .ok_or_else(|| anyhow::anyhow!("无法从 SCContentFilter 获取窗口 ID"))?;
+            macos::npick::get_live_window_bounds(target_id)
+        }
+
+        #[cfg(any(not(target_os = "macos"), feature = "macos-xcap"))]
+        {
+            Ok((
+                self.inner.x()?,
+                self.inner.y()?,
+                self.inner.width()?,
+                self.inner.height()?,
+            ))
+        }
+    }
+
+    /// 实时获取窗口左上角全局 X 坐标
     pub fn x(&self) -> Result<i32> {
-        #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
-        unsafe {
-            let win = self
-                .inner
-                .includedWindows()
-                .iter()
-                .next()
-                .ok_or_else(|| anyhow::anyhow!("未找到对应的 SCWindow"))?;
-            Ok(win.frame().origin.x as i32)
-        }
-
-        #[cfg(any(not(target_os = "macos"), feature = "macos-xcap"))]
-        {
-            Ok(self.inner.x()?)
-        }
+        Ok(self.bounds()?.0)
     }
 
-    /// 获取窗口左上角全局 Y 坐标
+    /// 实时获取窗口左上角全局 Y 坐标
     pub fn y(&self) -> Result<i32> {
-        #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
-        unsafe {
-            let win = self
-                .inner
-                .includedWindows()
-                .iter()
-                .next()
-                .ok_or_else(|| anyhow::anyhow!("未找到对应的 SCWindow"))?;
-            Ok(win.frame().origin.y as i32)
-        }
-
-        #[cfg(any(not(target_os = "macos"), feature = "macos-xcap"))]
-        {
-            Ok(self.inner.y()?)
-        }
+        Ok(self.bounds()?.1)
     }
 
-    /// 获取窗口逻辑宽度
+    /// 实时获取窗口逻辑宽度
     pub fn width(&self) -> Result<u32> {
-        #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
-        unsafe {
-            let rect = self.inner.contentRect();
-            if rect.size.width > 0.0 {
-                return Ok(rect.size.width as u32);
-            }
-            let win = self
-                .inner
-                .includedWindows()
-                .iter()
-                .next()
-                .ok_or_else(|| anyhow::anyhow!("未找到对应的 SCWindow"))?;
-            Ok(win.frame().size.width.max(0.0) as u32)
-        }
-
-        #[cfg(any(not(target_os = "macos"), feature = "macos-xcap"))]
-        {
-            Ok(self.inner.width()?)
-        }
+        Ok(self.bounds()?.2)
     }
 
-    /// 获取窗口逻辑高度
+    /// 实时获取窗口逻辑高度
     pub fn height(&self) -> Result<u32> {
-        #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
-        unsafe {
-            let rect = self.inner.contentRect();
-            if rect.size.height > 0.0 {
-                return Ok(rect.size.height as u32);
-            }
-            let win = self
-                .inner
-                .includedWindows()
-                .iter()
-                .next()
-                .ok_or_else(|| anyhow::anyhow!("未找到对应的 SCWindow"))?;
-            Ok(win.frame().size.height.max(0.0) as u32)
-        }
-
-        #[cfg(any(not(target_os = "macos"), feature = "macos-xcap"))]
-        {
-            Ok(self.inner.height()?)
-        }
+        Ok(self.bounds()?.3)
     }
 
     /// 可选：直接暴露底层原生句柄（按平台条件编译）
