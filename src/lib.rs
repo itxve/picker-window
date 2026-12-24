@@ -54,6 +54,44 @@ pub fn pick_window() -> Option<SelectedWindow> {
     }
 }
 
+use std::sync::mpsc::{self, Receiver};
+
+/// 【GUI 应用专用】非阻塞弹出窗口选择器，通过 Receiver 接收结果
+/// - macOS（默认原生模式）：必须在 UI 主线程（如 egui 的 update 中）调用，不会阻塞 UI 渲染
+/// - Windows / macOS-xcap 模式：自动在后台线程弹出冻结遮罩，不卡住主界面
+/// 内部用于跨线程传递 SCContentFilter 的 Send 包装器
+#[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
+pub(crate) struct SendFilter(
+    pub(crate) objc2::rc::Retained<objc2_screen_capture_kit::SCContentFilter>,
+);
+
+#[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
+unsafe impl Send for SendFilter {}
+
+pub fn pick_window_nonblocking() -> Result<Receiver<Option<SelectedWindow>>> {
+    let (tx, rx) = mpsc::channel();
+
+    #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
+    {
+        // 直接把外部的 tx 传给 npick 回调包装
+        macos::npick::pick_content_filter_nonblocking(tx).map_err(|e| anyhow::anyhow!("{}", e))?;
+    }
+
+    #[cfg(any(not(target_os = "macos"), feature = "macos-xcap"))]
+    {
+        std::thread::spawn(move || {
+            let res = fallback::picker::WindowPicker::new()
+                .ok()
+                .and_then(|p| p.pick().ok())
+                .flatten()
+                .map(|win| SelectedWindow { inner: win });
+            let _ = tx.send(res);
+        });
+    }
+
+    Ok(rx)
+}
+
 /// 跨平台窗口循环捕获器
 pub struct WindowCapture {
     target: SelectedWindow,

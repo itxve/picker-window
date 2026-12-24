@@ -21,6 +21,9 @@ default = []
 # 开启此 feature 后，macOS 也将走 xcap 方案（Windows 始终走 xcap）
 macos-xcap = ["dep:minifb", "dep:mouse_position"]
 
+[dev-dependencies]
+eframe = "0.31"
+
 [dependencies]
 # 依赖xcap
 xcap = "0.11.0"

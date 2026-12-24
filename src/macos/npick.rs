@@ -1,4 +1,3 @@
-use crate::Capture;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
@@ -13,6 +12,104 @@ use objc2_screen_capture_kit::{
 };
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::mpsc::Sender;
+
+// =========================================================================
+// GUI（egui / eframe / winit）专用：非阻塞选窗（不调用 app.run()）
+// =========================================================================
+struct AsyncPickerObserverIvars {
+    tx: RefCell<Option<Sender<Option<crate::SelectedWindow>>>>,
+    self_keep_alive: RefCell<Option<Retained<AsyncPickerObserver>>>,
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "EguiNativePickerObserver"]
+    #[ivars = AsyncPickerObserverIvars]
+    struct AsyncPickerObserver;
+
+    unsafe impl NSObjectProtocol for AsyncPickerObserver {}
+
+    unsafe impl SCContentSharingPickerObserver for AsyncPickerObserver {
+        #[unsafe(method(contentSharingPicker:didUpdateWithFilter:forStream:))]
+        fn did_update_filter(
+            &self,
+            picker: &SCContentSharingPicker,
+            filter: &SCContentFilter,
+            _stream: Option<&SCStream>,
+        ) {
+            unsafe {
+                picker.setActive(false);
+                picker.removeObserver(ProtocolObject::from_ref(self));
+            }
+            if let Some(tx) = self.ivars().tx.borrow_mut().take() {
+                let _ = tx.send(Some(crate::SelectedWindow {
+                    inner: filter.retain(),
+                }));
+            }
+            *self.ivars().self_keep_alive.borrow_mut() = None;
+        }
+
+        #[unsafe(method(contentSharingPicker:didCancelForStream:))]
+        fn did_cancel(&self, picker: &SCContentSharingPicker, _stream: Option<&SCStream>) {
+            unsafe {
+                picker.setActive(false);
+                picker.removeObserver(ProtocolObject::from_ref(self));
+            }
+            if let Some(tx) = self.ivars().tx.borrow_mut().take() {
+                let _ = tx.send(None);
+            }
+            *self.ivars().self_keep_alive.borrow_mut() = None;
+        }
+
+        #[unsafe(method(contentSharingPickerStartDidFailWithError:))]
+        fn did_fail(&self, error: &NSError) {
+            eprintln!("系统选窗器启动失败: {:?}", error);
+            unsafe {
+                let picker = SCContentSharingPicker::sharedPicker();
+                picker.setActive(false);
+                picker.removeObserver(ProtocolObject::from_ref(self));
+            }
+            if let Some(tx) = self.ivars().tx.borrow_mut().take() {
+                let _ = tx.send(None);
+            }
+            *self.ivars().self_keep_alive.borrow_mut() = None;
+        }
+    }
+);
+
+impl AsyncPickerObserver {
+    fn new(mtm: MainThreadMarker, tx: Sender<Option<crate::SelectedWindow>>) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(AsyncPickerObserverIvars {
+            tx: RefCell::new(Some(tx)),
+            self_keep_alive: RefCell::new(None),
+        });
+        let retained: Retained<Self> = unsafe { msg_send![super(this), init] };
+        *retained.ivars().self_keep_alive.borrow_mut() = Some(retained.clone());
+        retained
+    }
+}
+
+pub fn pick_content_filter_nonblocking(
+    tx: Sender<Option<crate::SelectedWindow>>,
+) -> Result<(), &'static str> {
+    let mtm = MainThreadMarker::new().ok_or("pick_window_nonblocking 必须在 UI 主线程调用")?;
+    let _observer = AsyncPickerObserver::new(mtm, tx);
+
+    unsafe {
+        let picker = SCContentSharingPicker::sharedPicker();
+        let config = SCContentSharingPickerConfiguration::new();
+        config.setAllowedPickerModes(SCContentSharingPickerMode::SingleWindow);
+
+        picker.setDefaultConfiguration(&config);
+        picker.addObserver(ProtocolObject::from_ref(&*_observer));
+        picker.setActive(true);
+        picker.present();
+    }
+
+    Ok(())
+}
 
 struct PickerObserverIvars {
     selected_filter: Rc<RefCell<Option<Retained<SCContentFilter>>>>,
