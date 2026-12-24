@@ -36,19 +36,19 @@ cargo add picker-window --features macos-xcap
 
 ```toml
 [dependencies]
-picker-window = "0.1.1"
+picker-window = "0.1.2"
 
 # 可选：macOS 强制使用 xcap 方案
-# picker-window = { version = "0.1.1", features = ["macos-xcap"] }
+# picker-window = { version = "0.1.2", features = ["macos-xcap"] }
 ```
 
 ---
 
 ## 快速开始
 
-### 1. 选窗后按需单张截图（`Capture` trait）
+### 1. 选窗、读取坐标尺寸与按需单张截图（`Capture` trait）
 
-库对外暴露统一的 `Capture` trait，`SelectedWindow` 和 `WindowCapture` 均已实现该 trait，拿到窗口后可在任意位置随时调用 `.grab()` 抓拍一帧（返回 `image::RgbImage`）：
+选窗后拿到的 `SelectedWindow` 提供统一的跨平台几何位置（`x`、`y`、`width`、`height`）与元数据读取接口，并实现了 `Capture` trait，可在任意位置随时调用 `.grab()` 抓拍一帧：
 
 ```rust
 use picker_window::{pick_window, Capture, WindowCapture};
@@ -60,11 +60,26 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     };
 
-    // 2. 直接在 SelectedWindow 上按需单独抓一帧
+    // 2. 获取目标窗口全局坐标、逻辑宽高与元数据（可用于叠加 HUD 或区域计算）
+    let win_x = win.x()?;
+    let win_y = win.y()?;
+    let win_w = win.width()? as f32;
+    let win_h = win.height()? as f32;
+    println!(
+        "锁定窗口: [{}] {} ({}x{} @ {}, {})",
+        win.app_name(),
+        win.title(),
+        win_w,
+        win_h,
+        win_x,
+        win_y
+    );
+
+    // 3. 按需单独抓拍一帧（返回 image::RgbImage）
     let img = win.grab()?;
     img.save("snapshot.png")?;
 
-    // 3. 包装为 WindowCapture 后同样支持单帧 .grab()
+    // 4. 包装为 WindowCapture 后同样支持单帧 .grab()
     let mut capturer = WindowCapture::new(win).with_fps(6);
     let img2 = capturer.grab()?;
     img2.save("snapshot_2.png")?;
@@ -98,6 +113,18 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 ```
+
+---
+
+## API 速览
+
+### `SelectedWindow` 方法
+
+- `x(&self) -> Result<i32>` / `y(&self) -> Result<i32>`：获取窗口左上角全局逻辑点坐标
+- `width(&self) -> Result<u32>` / `height(&self) -> Result<u32>`：获取窗口逻辑宽度与高度
+- `id(&self) -> Option<u32>`：获取系统窗口唯一 ID（`CGWindowID` / `HWND`）
+- `title(&self) -> String` / `app_name(&self) -> String`：获取窗口标题与所属应用名称
+- `grab(&mut self) -> Result<RgbImage>`（`Capture` trait）：按需抓取单帧画面
 
 ---
 
