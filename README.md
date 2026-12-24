@@ -36,17 +36,17 @@ cargo add picker-window --features macos-xcap
 
 ```toml
 [dependencies]
-picker-window = "0.1.2"
+picker-window = "0.1.3"
 
 # 可选：macOS 强制使用 xcap 方案
-# picker-window = { version = "0.1.2", features = ["macos-xcap"] }
+# picker-window = { version = "0.1.3", features = ["macos-xcap"] }
 ```
 
 ---
 
 ## 快速开始
 
-### 1. 选窗、读取坐标尺寸与按需单张截图（`Capture` trait）
+### 1. CLI / 独立工具同步选窗与按需单张截图（`Capture` trait）
 
 选窗后拿到的 `SelectedWindow` 提供统一的跨平台几何位置（`x`、`y`、`width`、`height`）与元数据读取接口，并实现了 `Capture` trait，可在任意位置随时调用 `.grab()` 抓拍一帧：
 
@@ -66,13 +66,14 @@ fn main() -> anyhow::Result<()> {
     let win_w = win.width()? as f32;
     let win_h = win.height()? as f32;
     println!(
-        "锁定窗口: [{}] {} ({}x{} @ {}, {})",
+        "锁定窗口: [{}] {} ({}x{} @ {}, {}, PID={:?})",
         win.app_name(),
         win.title(),
         win_w,
         win_h,
         win_x,
-        win_y
+        win_y,
+        win.pid()
     );
 
     // 3. 按需单独抓拍一帧（返回 image::RgbImage）
@@ -88,7 +89,45 @@ fn main() -> anyhow::Result<()> {
 }
 ```
 
-### 2. 固定帧率持续循环捕获
+### 2. GUI 应用非阻塞（异步）选窗（`egui` / `eframe` / `winit` 专用）
+
+当你的应用（如 `egui`、`winit`、`Tauri`）已经拥有主线程事件循环时，请使用 **`pick_window_nonblocking()`** 避免阻塞 UI 渲染或造成事件循环嵌套死锁：
+
+```rust
+use std::sync::mpsc::Receiver;
+use picker_window::{pick_window_nonblocking, Capture, SelectedWindow};
+
+struct MyGuiApp {
+    pick_rx: Option<Receiver<Option<SelectedWindow>>>,
+    selected_window: Option<SelectedWindow>,
+}
+
+impl MyGuiApp {
+    /// 在 UI 主线程点击按钮时调用（非阻塞，立即返回 Receiver）
+    fn on_connect_clicked(&mut self) -> anyhow::Result<()> {
+        self.pick_rx = Some(pick_window_nonblocking()?);
+        Ok(())
+    }
+
+    /// 在每帧 UI 刷新（如 egui::App::update）中轮询结果
+    fn poll_picker(&mut self) -> anyhow::Result<()> {
+        if let Some(rx) = &self.pick_rx {
+            if let Ok(result) = rx.try_recv() {
+                self.pick_rx = None;
+                if let Some(mut win) = result {
+                    // 拿到窗口，可随时抓帧或发送给后台线程
+                    let frame = win.grab()?;
+                    frame.save("gui_snapshot.png")?;
+                    self.selected_window = Some(win);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+```
+
+### 3. 固定帧率持续循环捕获
 
 ```rust
 use std::fs;
@@ -118,11 +157,17 @@ fn main() -> anyhow::Result<()> {
 
 ## API 速览
 
+### 选窗入口
+
+- `pick_window() -> Option<SelectedWindow>`：同步阻塞调起选择器，适用于 CLI 或无 GUI 事件循环的工具
+- `pick_window_nonblocking() -> Result<Receiver<Option<SelectedWindow>>>`：非阻塞调起选择器，适用于 `egui` / `winit` 等已有主事件循环的桌面应用
+
 ### `SelectedWindow` 方法
 
 - `x(&self) -> Result<i32>` / `y(&self) -> Result<i32>`：获取窗口左上角全局逻辑点坐标
 - `width(&self) -> Result<u32>` / `height(&self) -> Result<u32>`：获取窗口逻辑宽度与高度
 - `id(&self) -> Option<u32>`：获取系统窗口唯一 ID（`CGWindowID` / `HWND`）
+- `pid(&self) -> Result<u32>`：获取目标窗口所属进程的 PID
 - `title(&self) -> String` / `app_name(&self) -> String`：获取窗口标题与所属应用名称
 - `grab(&mut self) -> Result<RgbImage>`（`Capture` trait）：按需抓取单帧画面
 
@@ -131,11 +176,14 @@ fn main() -> anyhow::Result<()> {
 ## 本地运行与测试
 
 ```bash
-# macOS 默认原生 ScreenCaptureKit 模式
+# 1. 运行命令行同步选窗与连续捕获示例
 cargo run --example demo
 
-# 强制测试 xcap + minifb 冻结遮罩模式
-cargo run --example demo --features macos-xcap
+# 2. 运行 egui 非阻塞选窗界面示例
+cargo run --example demo_gui
+
+# 3. 强制测试 xcap + minifb 冻结遮罩模式
+cargo run --example demo_gui --features macos-xcap
 ```
 
 > **macOS 权限提示**：首次运行前，请在 **系统设置 → 隐私与安全性 → 录屏与系统录音** 中勾选你的终端（Terminal / iTerm2 / VS Code）或编译产物，否则无法列出或捕获其他应用窗口画面。
