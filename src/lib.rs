@@ -104,3 +104,91 @@ impl WindowCapture {
         }
     }
 }
+
+impl SelectedWindow {
+    /// 获取窗口唯一 ID（对应 macOS 的 CGWindowID / Windows 的 HWND 数值）
+    pub fn id(&self) -> Option<u32> {
+        #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
+        unsafe {
+            self.inner
+                .includedWindows()
+                .iter()
+                .next()
+                .map(|w| w.windowID())
+        }
+
+        #[cfg(any(not(target_os = "macos"), feature = "macos-xcap"))]
+        {
+            self.inner.id().ok()
+        }
+    }
+
+    /// 获取窗口标题
+    pub fn title(&self) -> String {
+        #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
+        unsafe {
+            self.inner
+                .includedWindows()
+                .iter()
+                .next()
+                .and_then(|w| w.title())
+                .map(|s| s.to_string())
+                .unwrap_or_default()
+        }
+
+        #[cfg(any(not(target_os = "macos"), feature = "macos-xcap"))]
+        {
+            self.inner.title().unwrap_or_default()
+        }
+    }
+
+    /// 获取所属应用名称
+    pub fn app_name(&self) -> String {
+        #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
+        unsafe {
+            self.inner
+                .includedWindows()
+                .iter()
+                .next()
+                .and_then(|w| w.owningApplication())
+                .map(|app| app.applicationName().to_string())
+                .unwrap_or_default()
+        }
+
+        #[cfg(any(not(target_os = "macos"), feature = "macos-xcap"))]
+        {
+            self.inner.app_name().unwrap_or_default()
+        }
+    }
+
+    /// 获取窗口逻辑宽度与高度 `(width, height)`
+    pub fn size(&self) -> (u32, u32) {
+        #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
+        unsafe {
+            let rect = self.inner.contentRect();
+            (
+                rect.size.width.max(0.0) as u32,
+                rect.size.height.max(0.0) as u32,
+            )
+        }
+
+        #[cfg(any(not(target_os = "macos"), feature = "macos-xcap"))]
+        {
+            (
+                self.inner.width().unwrap_or(0),
+                self.inner.height().unwrap_or(0),
+            )
+        }
+    }
+
+    /// 可选：直接暴露底层原生句柄（按平台条件编译）
+    #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
+    pub fn as_sc_filter(&self) -> &objc2_screen_capture_kit::SCContentFilter {
+        &self.inner
+    }
+
+    #[cfg(any(not(target_os = "macos"), feature = "macos-xcap"))]
+    pub fn as_xcap_window(&self) -> &xcap::Window {
+        &self.inner
+    }
+}
