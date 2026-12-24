@@ -60,7 +60,7 @@ impl WindowCapture {
     /// 内部按 self.fps 驱动抓帧循环，回调返回 ControlFlow::Break(()) 时停止
     pub fn run<F>(&mut self, mut on_frame: F) -> Result<()>
     where
-        F: FnMut(RgbImage) -> Result<ControlFlow<()>>,
+        F: FnMut(RgbaImage) -> Result<ControlFlow<()>>,
     {
         loop {
             let tick = Instant::now();
@@ -82,11 +82,11 @@ impl WindowCapture {
 }
 
 impl crate::Capture for WindowCapture {
-    fn grab(&self) -> Result<RgbImage> {
+    fn grab(&self) -> Result<RgbaImage> {
         let rgba = self
             .win
             .capture_image()
             .context("窗口抓帧失败（窗口可能已关闭或最小化）")?;
-        Ok(rgba_to_rgb(&rgba))
+        Ok(rgba)
     }
 }

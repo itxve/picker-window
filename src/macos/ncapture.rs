@@ -205,13 +205,12 @@ impl WindowCapture {
 
 impl crate::Capture for WindowCapture {
     /// 单独抓取一帧（按需启停，抓完立即释放系统流，平时零资源占用）
-    fn grab(&self) -> Result<RgbImage> {
-        let (tx, rx) = mpsc::sync_channel::<RgbImage>(1);
+    fn grab(&self) -> Result<RgbaImage> {
+        let (tx, rx) = mpsc::sync_channel::<RgbaImage>(1);
         let tx = Mutex::new(Some(tx));
         self.start_stream(60, move |_idx, rgba| {
-            let rgb = image::DynamicImage::ImageRgba8(rgba).into_rgb8();
             if let Some(sender) = tx.lock().unwrap().take() {
-                let _ = sender.send(rgb);
+                let _ = sender.send(rgba);
             }
             false
         })

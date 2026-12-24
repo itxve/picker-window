@@ -5,10 +5,10 @@ mod macos;
 mod fallback;
 
 use anyhow::Result;
-use image::RgbImage;
+use image::{RgbImage, RgbaImage};
 
 pub trait Capture {
-    fn grab(&self) -> Result<RgbImage>;
+    fn grab(&self) -> Result<RgbaImage>;
 }
 
 /// 跨平台选中的窗口句柄
@@ -23,7 +23,7 @@ pub struct SelectedWindow {
 impl Capture for SelectedWindow {
     /// 单帧抓取：macOS 原生路径复用一次性 SCStream（每次启停流，平时零资源占用）；
     /// fallback 路径直接走 xcap 单次 capture_image。
-    fn grab(&self) -> Result<RgbImage> {
+    fn grab(&self) -> Result<RgbaImage> {
         #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
         {
             macos::ncapture::WindowCapture::new(self.inner.clone()).grab()
@@ -32,7 +32,7 @@ impl Capture for SelectedWindow {
         #[cfg(any(not(target_os = "macos"), feature = "macos-xcap"))]
         {
             let rgba = self.inner.capture_image()?;
-            Ok(image::DynamicImage::ImageRgba8(rgba).into_rgb8())
+            Ok(rgba)
         }
     }
 }
@@ -73,7 +73,7 @@ impl WindowCapture {
     /// 按设定的 FPS 循环捕获画面，统一回调输出 RgbImage，返回 false 时停止
     pub fn run<F>(self, mut on_frame: F) -> Result<()>
     where
-        F: FnMut(usize, RgbImage) -> bool + Send + 'static,
+        F: FnMut(usize, RgbaImage) -> bool + Send + 'static,
     {
         #[cfg(all(target_os = "macos", not(feature = "macos-xcap")))]
         {
@@ -81,8 +81,7 @@ impl WindowCapture {
                 .with_fps(self.fps)
                 .run(move |idx, rgba| {
                     // 将 macOS 的 RgbaImage 转为与 fallback 一致的 RgbImage
-                    let rgb = image::DynamicImage::ImageRgba8(rgba).into_rgb8();
-                    on_frame(idx, rgb)
+                    on_frame(idx, rgba)
                 })
                 .map_err(|e| anyhow::anyhow!("{}", e))
         }
@@ -94,9 +93,9 @@ impl WindowCapture {
             cap.warmup()?;
 
             let mut idx = 0;
-            cap.run(move |rgb| {
+            cap.run(move |rgba| {
                 idx += 1;
-                if on_frame(idx, rgb) {
+                if on_frame(idx, rgba) {
                     Ok(ControlFlow::Continue(()))
                 } else {
                     Ok(ControlFlow::Break(()))
