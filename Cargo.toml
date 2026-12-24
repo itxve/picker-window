@@ -1,6 +1,6 @@
 [package]
 name = "picker-window"
-version = "0.2.0.1"
+version = "0.2.0"
 edition = "2024"
 description = "Cross-platform window picker and frame capture library (native ScreenCaptureKit on macOS, xcap fallback on Windows)"
 license = "MIT OR Apache-2.0"
